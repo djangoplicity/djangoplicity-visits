@@ -35,6 +35,7 @@ from functools import update_wrapper
 
 from django.conf.urls import url
 from django.contrib import admin
+from django.contrib.admin.utils import display_for_value
 from django import forms
 from django.core.exceptions import PermissionDenied
 from django.forms import modelformset_factory
@@ -47,8 +48,9 @@ from django.utils.html import format_html
 from import_export.widgets import ForeignKeyWidget
 from djangoplicity.contrib import admin as dpadmin
 from django.conf import settings
-from djangoplicity.visits.models import Activity, ActivityProxy, \
-    Language, Reservation, Showing, RestrictionRecommendation, RestrictionRecommendationProxy, GroupReservation
+from djangoplicity.visits.models import Activity, ActivityProxy, CancelledBy, \
+    Language, Reservation, ReservationCancellation, Showing, RestrictionRecommendation, RestrictionRecommendationProxy, \
+    GroupReservation
 from django.utils.translation import gettext_lazy as _
 from import_export import resources, fields
 from import_export.admin import ImportExportModelAdmin
@@ -394,6 +396,10 @@ class ShowingAdmin(dpadmin.DjangoplicityModelAdmin):
         attendance = [form.instance.attendance_confirmed for form in formset.forms]
         check_in_count = showing.check_in_count()
 
+        cancellations = None
+        if request.user.has_perm('visits.view_reservationcancellation'):
+            cancellations = showing.reservationcancellation_set.select_related('cancelled_by_user')
+
         context = dict(
             self.admin_site.each_context(request),
             title=_('Tour: %s') % showing,
@@ -409,6 +415,7 @@ class ShowingAdmin(dpadmin.DjangoplicityModelAdmin):
             },
             has_change_permission=self._has_reservation_perm(request, 'change'),
             has_delete_permission=self._has_reservation_perm(request, 'delete'),
+            cancellations=cancellations,
         )
 
         return TemplateResponse(request, 'admin/visits/showing/call_list.html', context)
@@ -431,7 +438,7 @@ class ShowingAdmin(dpadmin.DjangoplicityModelAdmin):
         if request.method == 'POST':
             obj_display = str(reservation)
             self.log_deletion(request, reservation, obj_display)
-            reservation.cancel()
+            reservation.cancel(CancelledBy.ADMIN, request.user)
 
             self.message_user(request, _('The reservation "%s" was cancelled.') % obj_display)
             return redirect(self._call_list_url(pk))
@@ -509,6 +516,7 @@ def register_with_admin(admin_site):
     admin_site.register(ActivityProxy, ActivityProxyAdmin)
     admin_site.register(Language)
     admin_site.register(Reservation, ReservationAdmin)
+    admin_site.register(ReservationCancellation, ReservationCancellationAdmin)
     admin_site.register(Showing, ShowingAdmin)
     admin_site.register(RestrictionRecommendation, RestrictionRecommendationAdmin)
     admin_site.register(RestrictionRecommendationProxy, RestrictionRecommendationProxyAdmin)
