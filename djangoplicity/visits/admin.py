@@ -461,6 +461,48 @@ class GroupReservationAdmin(admin.ModelAdmin):
     group_detail_link.short_description = _('view group')
 
 
+class ReservationCancellationAdmin(admin.ModelAdmin):
+    list_display = ('email', 'name', 'activity_name', 'showing_link', 'n_spaces', 'cancelled_by',
+                    'cancelled_by_user', 'cancelled')
+    list_filter = ('cancelled_by', 'cancelled')
+    search_fields = ('email', 'name', 'code')
+    list_select_related = ('showing', 'cancelled_by_user')
+
+    fieldsets = (
+        (_('Cancellation'), {
+            'fields': ('cancelled_by', 'cancelled_by_user', 'cancelled')
+        }),
+        (_('Reservation'), {
+            'fields': ('reservation_id', 'code', 'name', 'email', 'phone', 'n_spaces', 'is_waiting_list',
+                       'reservation_created')
+        }),
+        (_('Showing'), {
+            'fields': ('activity_name', 'showing_link')
+        }),
+    )
+    readonly_fields = ('showing_link',)
+
+    def showing_link(self, obj):
+        start_time = display_for_value(obj.showing_start_time, '')
+        # The showing is null if it was deleted after the cancellation
+        if not obj.showing_id:
+            return start_time
+        url = reverse('admin:visits_showing_change', args=[obj.showing_id], current_app=self.admin_site.name)
+        return format_html('<a href="{}">{}</a>', url, start_time)
+
+    showing_link.short_description = _('Showing')
+    showing_link.admin_order_field = 'showing_start_time'
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 def register_with_admin(admin_site):
     admin_site.register(GroupReservation, GroupReservationAdmin)
     admin_site.register(Activity, ActivityAdmin)
