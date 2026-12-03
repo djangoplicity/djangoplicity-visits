@@ -617,14 +617,35 @@ class Reservation(models.Model):
         except Exception as e:
             logger.error(f"Error sending email to the visits team: {e}")
 
-    def cancel(self):
+    def cancel(self, cancelled_by, user=None):
         '''
         Cancel the reservation the same way the visitor does it: notify the
         visits team, notify the visitor and delete the reservation
         '''
         self.send_cancelled_team_email()
         self.send_deleted_email()
+        self.log_cancellation(cancelled_by, user)
         self.delete()
+
+    def log_cancellation(self, cancelled_by, user=None):
+        '''
+        Keep a record of the cancelled reservation, must be called before delete()
+        '''
+        return ReservationCancellation.objects.create(
+            cancelled_by=cancelled_by,
+            cancelled_by_user=user,
+            reservation_id=self.pk,
+            code=self.code,
+            name=self.name,
+            email=self.email,
+            phone=self.phone,
+            n_spaces=self.n_spaces,
+            is_waiting_list=self.is_waiting_list,
+            reservation_created=self.created,
+            showing=self.showing,
+            activity_name=self.showing.activity.name,
+            showing_start_time=self.showing.start_time,
+        )
 
     def send_updated_email(self):
         template = loader.get_template('visits/emails/reservation-updated.html')
