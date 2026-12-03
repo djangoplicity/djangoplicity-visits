@@ -207,6 +207,15 @@ class ReservationAdmin(ImportExportModelAdmin):
     def save_model(self, request, obj, form, change):
         obj.save(skip_waiting_list_calc=True)
 
+    def delete_model(self, request, obj):
+        obj.log_cancellation(CancelledBy.ADMIN, request.user)
+        super().delete_model(request, obj)
+
+    def delete_queryset(self, request, queryset):
+        for obj in queryset.select_related('showing__activity'):
+            obj.log_cancellation(CancelledBy.ADMIN, request.user)
+        super().delete_queryset(request, queryset)
+
     def showing_date(self, obj):
         return obj.showing.start_time.strftime('%Y-%m-%d'),
 
