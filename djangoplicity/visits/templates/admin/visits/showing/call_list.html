@@ -18,7 +18,8 @@
 
         #header, #nav-sidebar, .toggle-nav-sidebar, .breadcrumbs, .messagelist,
         .object-tools, .submit-row, #footer,
-        #result_list .column-cancel_reservation { display: none !important; }
+        #result_list .column-cancel_reservation,
+        #cancellations { display: none !important; }
 
         body, #container, #main, .main, #content, #changelist, #changelist .results {
             display: block !important;
@@ -140,5 +141,45 @@
             {% endif %}
         </form>
     </div>
+
+    {% if cancellations is not None %}
+    <div class="module" id="cancellations">
+        <h2>{% trans 'Cancelled reservations' %}</h2>
+        <div class="results">
+            <table id="cancellation_list">
+                <thead>
+                    <tr>
+                        <th scope="col"><div class="text"><span>{% trans 'Name' %}</span></div></th>
+                        <th scope="col"><div class="text"><span>{% trans 'Email' %}</span></div></th>
+                        <th scope="col"><div class="text"><span>{% trans 'Phone number' %}</span></div></th>
+                        <th scope="col"><div class="text"><span>{% trans 'Number of places' %}</span></div></th>
+                        <th scope="col"><div class="text"><span>{% trans 'Waiting List' %}</span></div></th>
+                        <th scope="col"><div class="text"><span>{% trans 'Reservation code' %}</span></div></th>
+                        <th scope="col"><div class="text"><span>{% trans 'Reservation date' %}</span></div></th>
+                        <th scope="col"><div class="text"><span>{% trans 'Cancelled by' %}</span></div></th>
+                        <th scope="col"><div class="text"><span>{% trans 'Cancelled' %}</span></div></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for c in cancellations %}
+                    <tr class="{% cycle 'row1' 'row2' %}">
+                        <td><a href="{% url 'admin:visits_reservationcancellation_change' c.pk %}">{{ c.name }}</a></td>
+                        <td>{{ c.email }}</td>
+                        <td>{{ c.phone }}</td>
+                        <td>{{ c.n_spaces }}</td>
+                        <td>{{ c.is_waiting_list|yesno }}</td>
+                        <td>{{ c.code }}</td>
+                        <td>{{ c.reservation_created }}</td>
+                        <td>{{ c.get_cancelled_by_display }}{% if c.cancelled_by_user %} ({{ c.cancelled_by_user }}){% endif %}</td>
+                        <td>{{ c.cancelled }}</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="9">{% trans 'There are no cancelled reservations for this showing.' %}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
 </div>
 {% endblock %}

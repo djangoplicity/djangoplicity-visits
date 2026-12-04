@@ -617,14 +617,35 @@ class Reservation(models.Model):
         except Exception as e:
             logger.error(f"Error sending email to the visits team: {e}")
 
-    def cancel(self):
+    def cancel(self, cancelled_by, user=None):
         '''
         Cancel the reservation the same way the visitor does it: notify the
         visits team, notify the visitor and delete the reservation
         '''
         self.send_cancelled_team_email()
         self.send_deleted_email()
+        self.log_cancellation(cancelled_by, user)
         self.delete()
+
+    def log_cancellation(self, cancelled_by, user=None):
+        '''
+        Keep a record of the cancelled reservation, must be called before delete()
+        '''
+        return ReservationCancellation.objects.create(
+            cancelled_by=cancelled_by,
+            cancelled_by_user=user,
+            reservation_id=self.pk,
+            code=self.code,
+            name=self.name,
+            email=self.email,
+            phone=self.phone,
+            n_spaces=self.n_spaces,
+            is_waiting_list=self.is_waiting_list,
+            reservation_created=self.created,
+            showing=self.showing,
+            activity_name=self.showing.activity.name,
+            showing_start_time=self.showing.start_time,
+        )
 
     def send_updated_email(self):
         template = loader.get_template('visits/emails/reservation-updated.html')
@@ -646,6 +667,49 @@ class Reservation(models.Model):
 
     class Meta:
         ordering = ('-created',)
+
+
+class CancelledBy(models.TextChoices):
+    USER = 'user', _('Visitor')
+    ADMIN = 'admin', _('Admin')
+
+
+class ReservationCancellation(models.Model):
+    cancelled_by = models.CharField(
+        max_length=10,
+        choices=CancelledBy.choices,
+        verbose_name=_('Cancelled by'),
+    )
+    cancelled_by_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        editable=False,
+        on_delete=models.SET_NULL,
+        verbose_name=_('Cancelled by user'),
+    )
+    cancelled = models.DateTimeField(default=timezone.now, verbose_name=_('Cancelled'))
+
+    reservation_id = models.IntegerField(verbose_name=_('Reservation ID'))
+    code = models.CharField(max_length=50, blank=True)
+    name = models.CharField(max_length=80, verbose_name=_('Full name'))
+    email = models.EmailField(verbose_name=_('Email'))
+    phone = models.CharField(max_length=50, verbose_name=_('Phone'))
+    n_spaces = models.SmallIntegerField(verbose_name=_('Number of places'))
+    is_waiting_list = models.BooleanField(default=False, verbose_name=_('Waiting List'))
+    reservation_created = models.DateTimeField(verbose_name=_('Reservation created'))
+
+    showing = models.ForeignKey('Showing', on_delete=models.SET_NULL, null=True, blank=True)
+    activity_name = models.CharField(max_length=100, verbose_name=_('Activity Name'))
+    showing_start_time = models.DateTimeField(verbose_name=_('Showing start time'))
+
+    def __str__(self):
+        return '{}, {} ({} spaces)'.format(self.email, self.activity_name, self.n_spaces)
+
+    class Meta:
+        ordering = ('-cancelled',)
+        verbose_name = _('Reservation Cancellation')
+        verbose_name_plural = _('Reservation Cancellations')
 
 
 class Showing(models.Model):

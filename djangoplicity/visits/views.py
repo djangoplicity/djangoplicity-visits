@@ -43,7 +43,7 @@ from django.views.generic import (
 )
 from django.db.models import Sum
 from djangoplicity.visits.forms import ReservationForm, GroupReservationForm
-from djangoplicity.visits.models import Activity, Reservation, Showing, GroupReservation
+from djangoplicity.visits.models import Activity, CancelledBy, Reservation, Showing, GroupReservation
 from djangoplicity.translation.models import translation_reverse
 from djangoplicity.utils.embed import embed_url
 
@@ -178,6 +178,7 @@ class ReservationDeleteView(DeleteView):
     def delete(self, request, *args, **kwargs):
 
         self.send_email_reservation_cancel(request, *args, **kwargs)
+        self.object.log_cancellation(CancelledBy.USER)
         return super().delete(request, *args, **kwargs)
 
     def send_email_reservation_cancel(self, request, *args, **kwargs):

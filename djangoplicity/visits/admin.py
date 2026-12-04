@@ -35,6 +35,7 @@ from functools import update_wrapper
 
 from django.conf.urls import url
 from django.contrib import admin
+from django.contrib.admin.utils import display_for_value
 from django import forms
 from django.core.exceptions import PermissionDenied
 from django.forms import modelformset_factory
@@ -47,8 +48,9 @@ from django.utils.html import format_html
 from import_export.widgets import ForeignKeyWidget
 from djangoplicity.contrib import admin as dpadmin
 from django.conf import settings
-from djangoplicity.visits.models import Activity, ActivityProxy, \
-    Language, Reservation, Showing, RestrictionRecommendation, RestrictionRecommendationProxy, GroupReservation
+from djangoplicity.visits.models import Activity, ActivityProxy, CancelledBy, \
+    Language, Reservation, ReservationCancellation, Showing, RestrictionRecommendation, RestrictionRecommendationProxy, \
+    GroupReservation
 from django.utils.translation import gettext_lazy as _
 from import_export import resources, fields
 from import_export.admin import ImportExportModelAdmin
@@ -206,6 +208,15 @@ class ReservationAdmin(ImportExportModelAdmin):
 
     def save_model(self, request, obj, form, change):
         obj.save(skip_waiting_list_calc=True)
+
+    def delete_model(self, request, obj):
+        obj.log_cancellation(CancelledBy.ADMIN, request.user)
+        super().delete_model(request, obj)
+
+    def delete_queryset(self, request, queryset):
+        for obj in queryset.select_related('showing__activity'):
+            obj.log_cancellation(CancelledBy.ADMIN, request.user)
+        super().delete_queryset(request, queryset)
 
     def showing_date(self, obj):
         return obj.showing.start_time.strftime('%Y-%m-%d'),
@@ -385,6 +396,10 @@ class ShowingAdmin(dpadmin.DjangoplicityModelAdmin):
         attendance = [form.instance.attendance_confirmed for form in formset.forms]
         check_in_count = showing.check_in_count()
 
+        cancellations = None
+        if request.user.has_perm('visits.view_reservationcancellation'):
+            cancellations = showing.reservationcancellation_set.select_related('cancelled_by_user')
+
         context = dict(
             self.admin_site.each_context(request),
             title=_('Tour: %s') % showing,
@@ -400,6 +415,7 @@ class ShowingAdmin(dpadmin.DjangoplicityModelAdmin):
             },
             has_change_permission=self._has_reservation_perm(request, 'change'),
             has_delete_permission=self._has_reservation_perm(request, 'delete'),
+            cancellations=cancellations,
         )
 
         return TemplateResponse(request, 'admin/visits/showing/call_list.html', context)
@@ -422,7 +438,7 @@ class ShowingAdmin(dpadmin.DjangoplicityModelAdmin):
         if request.method == 'POST':
             obj_display = str(reservation)
             self.log_deletion(request, reservation, obj_display)
-            reservation.cancel()
+            reservation.cancel(CancelledBy.ADMIN, request.user)
 
             self.message_user(request, _('The reservation "%s" was cancelled.') % obj_display)
             return redirect(self._call_list_url(pk))
@@ -452,12 +468,55 @@ class GroupReservationAdmin(admin.ModelAdmin):
     group_detail_link.short_description = _('view group')
 
 
+class ReservationCancellationAdmin(admin.ModelAdmin):
+    list_display = ('email', 'name', 'activity_name', 'showing_link', 'n_spaces', 'cancelled_by',
+                    'cancelled_by_user', 'cancelled')
+    list_filter = ('cancelled_by', 'cancelled')
+    search_fields = ('email', 'name', 'code')
+    list_select_related = ('showing', 'cancelled_by_user')
+
+    fieldsets = (
+        (_('Cancellation'), {
+            'fields': ('cancelled_by', 'cancelled_by_user', 'cancelled')
+        }),
+        (_('Reservation'), {
+            'fields': ('reservation_id', 'code', 'name', 'email', 'phone', 'n_spaces', 'is_waiting_list',
+                       'reservation_created')
+        }),
+        (_('Showing'), {
+            'fields': ('activity_name', 'showing_link')
+        }),
+    )
+    readonly_fields = ('showing_link',)
+
+    def showing_link(self, obj):
+        start_time = display_for_value(obj.showing_start_time, '')
+        # The showing is null if it was deleted after the cancellation
+        if not obj.showing_id:
+            return start_time
+        url = reverse('admin:visits_showing_change', args=[obj.showing_id], current_app=self.admin_site.name)
+        return format_html('<a href="{}">{}</a>', url, start_time)
+
+    showing_link.short_description = _('Showing')
+    showing_link.admin_order_field = 'showing_start_time'
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 def register_with_admin(admin_site):
     admin_site.register(GroupReservation, GroupReservationAdmin)
     admin_site.register(Activity, ActivityAdmin)
     admin_site.register(ActivityProxy, ActivityProxyAdmin)
     admin_site.register(Language)
     admin_site.register(Reservation, ReservationAdmin)
+    admin_site.register(ReservationCancellation, ReservationCancellationAdmin)
     admin_site.register(Showing, ShowingAdmin)
     admin_site.register(RestrictionRecommendation, RestrictionRecommendationAdmin)
     admin_site.register(RestrictionRecommendationProxy, RestrictionRecommendationProxyAdmin)
