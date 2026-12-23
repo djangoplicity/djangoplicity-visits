@@ -272,6 +272,11 @@ class Activity(TranslationModel):
         help_text=_('Enable waiting list for this activity')
     )
 
+    check_multiple_reservations = models.BooleanField(
+        default=False,
+        help_text=_('Notify and block emails with too many reservations in the same showing')
+    )
+
     @property
     def timezone_abbreviation(self):
         timezone_name = self.timezone if self.timezone else settings.TIME_ZONE
