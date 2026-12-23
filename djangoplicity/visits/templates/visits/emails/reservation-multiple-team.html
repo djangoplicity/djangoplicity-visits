@@ -1,0 +1,24 @@
+{% extends 'email_base_600.html' %}
+
+{% block content %}
+<h1>Multiple Reservations Detected</h1>
+
+<p>The email <strong>{{ reservation.email }}</strong> has {{ reservations|length }} reservations on
+{{ reservation.showing.activity.name }} and has been added to the block list.</p>
+
+<p>
+<strong>Showing date:</strong> {{ reservation.showing.start_date_tz|date:"Y-m-d H:i" }} {{ reservation.showing.activity.timezone_abbreviation }}
+</p>
+
+<table border="1" cellpadding="6" cellspacing="0" width="100%">
+    <tr>
+        <th>Code</th><th>Name</th><th>Phone</th><th>Spaces</th><th>Created</th>
+    </tr>
+    {% for item in reservations %}
+    <tr>
+        <td>{{ item.code }}</td><td>{{ item.name }}</td><td>{{ item.phone }}</td>
+        <td>{{ item.n_spaces }}</td><td>{{ item.created|date:"Y-m-d H:i" }}</td>
+    </tr>
+    {% endfor %}
+</table>
+{% endblock %}
