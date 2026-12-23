@@ -41,9 +41,11 @@ from django.utils import timezone, translation
 from django.views.generic import (
     CreateView, DeleteView, DetailView, ListView, TemplateView, UpdateView
 )
+from django.db import transaction
 from django.db.models import Sum
 from djangoplicity.visits.forms import ReservationForm, GroupReservationForm
 from djangoplicity.visits.models import Activity, CancelledBy, Reservation, Showing, GroupReservation
+from djangoplicity.visits.tasks import check_multiple_reservations
 from djangoplicity.translation.models import translation_reverse
 from djangoplicity.utils.embed import embed_url
 
@@ -166,6 +168,13 @@ class ReservationCreateView(CreateView):
         if form.cleaned_data.get('subscribe_checkbox', False):
             self.subscribe_contact(form.cleaned_data)
         return super(ReservationCreateView, self).form_valid(form)
+
+    def form_invalid(self, form):
+        # Block the email and notify when the visitor tries to exceed the max reservations
+        reservation = form.multiple_reservations_detected
+        if reservation:
+            transaction.on_commit(lambda: check_multiple_reservations.delay(reservation.pk))
+        return super(ReservationCreateView, self).form_invalid(form)
 
 
 class ReservationDeleteView(DeleteView):

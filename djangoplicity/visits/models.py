@@ -87,6 +87,18 @@ def get_default_from_email():
         return None
 
 
+def get_max_reservations_per_email():
+    return getattr(settings, 'VISITS_MAX_RESERVATIONS_PER_EMAIL', 10)
+
+
+def get_multiple_reservations_email_delay():
+    '''
+    Seconds to wait before and between the multiple reservations emails,
+    to avoid SMTP rate limits
+    '''
+    return getattr(settings, 'VISITS_MULTIPLE_RESERVATIONS_EMAIL_DELAY', 5)
+
+
 TIMEZONES_TZS = [(tz, tz) for tz in pytz.all_timezones]
 
 
@@ -270,6 +282,11 @@ class Activity(TranslationModel):
     enable_waiting_list = models.BooleanField(
         default=False,
         help_text=_('Enable waiting list for this activity')
+    )
+
+    check_multiple_reservations = models.BooleanField(
+        default=False,
+        help_text=_('Notify and block emails with too many reservations in the same showing')
     )
 
     @property
@@ -647,6 +664,83 @@ class Reservation(models.Model):
             showing_start_time=self.showing.start_time,
         )
 
+    def get_same_email_reservations(self):
+        return self.showing.reservation_set.filter(email__iexact=self.email).order_by('created')
+
+    def check_multiple_reservations(self):
+        '''
+        Block the email when it has the max reservations in the same showing,
+        called when the visitor tries to make one more (see ReservationForm).
+        Return True only when the email was blocked now, so the caller sends
+        the notifications once
+        '''
+        count = self.get_same_email_reservations().count()
+
+        if count < get_max_reservations_per_email():
+            return False
+
+        dummy_entry, created = BlockList.objects.get_or_create(
+            email=self.email.lower(),
+            defaults={
+                'showing': self.showing,
+                'reservations_count': count,
+            }
+        )
+
+        if created:
+            logger.info(
+                f"Email {self.email} blocked: {count} reservations in showing {self.showing_id} ({self.showing})"
+            )
+
+        return created
+
+    def send_multiple_reservations_email(self):
+        template = loader.get_template('visits/emails/reservation-multiple.html')
+
+        translation.activate(self.language.code)
+
+        context = self.get_context()
+        context['max_reservations'] = get_max_reservations_per_email()
+        html_message = template.render(context)
+        txt_message = html2text.html2text(html_message)
+
+        send_mail(
+            _('Multiple reservations detected'),
+            txt_message,
+            get_default_from_email(),
+            [self.email],
+            html_message=html_message,
+        )
+
+        translation.deactivate()
+
+    def send_multiple_reservations_team_email(self, reservations):
+        '''
+        Notify the visits team that the email has too many reservations in the same showing
+        '''
+        template = loader.get_template('visits/emails/reservation-multiple-team.html')
+
+        context = self.get_context()
+        context['reservations'] = reservations
+        html_message = template.render(context)
+        txt_message = html2text.html2text(html_message)
+
+        recipients = getattr(
+            settings, 'VISITS_MULTIPLE_RESERVATIONS_NOTIFY_EMAILS', [get_default_from_email()]
+        )
+
+        try:
+            send_mail(
+                f"Multiple Reservations Detected - {self.showing.activity.name}",
+                txt_message,
+                get_default_from_email(),
+                recipients,
+                html_message=html_message,
+            )
+        except BadHeaderError:
+            # SMTP errors are not caught, so the task can retry
+            logger.error("Invalid header found when sending multiple reservations email.")
+
     def send_updated_email(self):
         template = loader.get_template('visits/emails/reservation-updated.html')
 
@@ -710,6 +804,35 @@ class ReservationCancellation(models.Model):
         ordering = ('-cancelled',)
         verbose_name = _('Reservation Cancellation')
         verbose_name_plural = _('Reservation Cancellations')
+
+
+class BlockList(models.Model):
+    '''
+    Emails not allowed to make new reservations, e.g. emails detected with
+    too many reservations in the same showing
+    '''
+    email = models.EmailField(unique=True, verbose_name=_('Email'))
+    showing = models.ForeignKey('Showing', on_delete=models.SET_NULL, null=True, blank=True)
+    reservations_count = models.IntegerField(default=0, verbose_name=_('Reservations count'))
+    notes = models.TextField(blank=True, verbose_name=_('Notes'))
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name=_('Created at'))
+    updated_at = models.DateTimeField(auto_now=True, verbose_name=_('Updated at'))
+
+    def __str__(self):
+        return self.email
+
+    def save(self, **kwargs):
+        self.email = self.email.lower()
+        super(BlockList, self).save(**kwargs)
+
+    @classmethod
+    def is_blocked(cls, email):
+        return cls.objects.filter(email__iexact=email).exists()
+
+    class Meta:
+        ordering = ('-created_at',)
+        verbose_name = _('Block List')
+        verbose_name_plural = _('Block List')
 
 
 class Showing(models.Model):

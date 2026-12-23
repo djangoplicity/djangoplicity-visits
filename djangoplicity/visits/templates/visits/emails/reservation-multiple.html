@@ -1,0 +1,9 @@
+{% extends 'email_base_600.html' %}
+{% load i18n %}
+
+{% block content %}
+<p>{% trans 'Dear visitor,' %}</p>
+<p>{% blocktrans with activity=reservation.showing.activity.name date=reservation.showing.start_date_tz|date:"j F Y" time=reservation.showing.start_date_tz|date:"g:i a" %}Our system has detected that you are trying to reserve spots for a large group on the visit to {{ activity }} on {{ date }} at {{ time }} We cannot accommodate groups of over {{ max_reservations }} people on our visits. Your reservations will be deleted.{% endblocktrans %}</p>
+<p>{% trans 'Please remember that all reservations must be made individually, duplicate reservations will be deleted.' %}</p>
+<p>{% trans 'Regards,' %}<br>{% trans 'NOIRLab Visits' %}</p>
+{% endblock %}

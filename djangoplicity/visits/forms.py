@@ -35,7 +35,8 @@ from django.db.models import Sum
 from django import forms
 from django.utils.translation import gettext_lazy as _
 from django.conf import Settings, settings
-from djangoplicity.visits.models import Reservation, GroupReservation, Activity, Showing
+from djangoplicity.visits.models import Reservation, GroupReservation, Activity, Showing, BlockList, \
+    get_max_reservations_per_email
 from captcha.fields import ReCaptchaField
 from captcha.widgets import ReCaptchaV3
 
@@ -61,6 +62,7 @@ class ReservationForm(forms.ModelForm):
 
     email_confirm = forms.EmailField(label=_('Confirm Email'))
     waiting_list_message = None
+    multiple_reservations_detected = None
 
     captcha = ReCaptchaField(widget=ReCaptchaV3, required=True, label=False)
 
@@ -227,11 +229,31 @@ class ReservationForm(forms.ModelForm):
             if email != email_confirm:
                 raise forms.ValidationError(_('Email and Confirmation Email are different, please check!'))
 
+        # Check if the email is blocked or has too many reservations, only for new reservations
+        if email and not self.instance.pk and self.showing.activity.check_multiple_reservations:
+            self._validate_multiple_reservations(email)
+
         # Check if we already have the same reservation
         # res = Reservation.objects.filter(showing=self.showing, email=email, n_spaces=self.cleaned_data['n_spaces'])
         # if res:
         #     raise forms.ValidationError(_('This reservation already exists. In case of issues with your reservation, please send an email'))
         return cleaned_data
+
+    def _validate_multiple_reservations(self, email):
+        if BlockList.is_blocked(email):
+            raise forms.ValidationError(
+                _('We cannot accept new reservations from this email address. '
+                  'Please contact visits@noirlab.edu.')
+            )
+
+        reservations = self.showing.reservation_set.filter(email__iexact=email)
+        if reservations.count() >= get_max_reservations_per_email():
+            # Used by the view to block the email and notify, see ReservationCreateView.form_invalid
+            self.multiple_reservations_detected = reservations.latest('created')
+            raise forms.ValidationError(
+                _('You have reached the maximum number of reservations allowed for this visit. '
+                  'Please contact visits@noirlab.edu.')
+            )
 
     def clean_n_spaces(self):
         n_spaces = self.cleaned_data['n_spaces']
