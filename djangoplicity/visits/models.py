@@ -664,6 +664,83 @@ class Reservation(models.Model):
             showing_start_time=self.showing.start_time,
         )
 
+    def get_same_email_reservations(self):
+        return self.showing.reservation_set.filter(email__iexact=self.email).order_by('created')
+
+    def check_multiple_reservations(self):
+        '''
+        Block the email when it has the max reservations in the same showing,
+        called when the visitor tries to make one more (see ReservationForm).
+        Return True only when the email was blocked now, so the caller sends
+        the notifications once
+        '''
+        count = self.get_same_email_reservations().count()
+
+        if count < get_max_reservations_per_email():
+            return False
+
+        dummy_entry, created = BlockList.objects.get_or_create(
+            email=self.email.lower(),
+            defaults={
+                'showing': self.showing,
+                'reservations_count': count,
+            }
+        )
+
+        if created:
+            logger.info(
+                f"Email {self.email} blocked: {count} reservations in showing {self.showing_id} ({self.showing})"
+            )
+
+        return created
+
+    def send_multiple_reservations_email(self):
+        template = loader.get_template('visits/emails/reservation-multiple.html')
+
+        translation.activate(self.language.code)
+
+        context = self.get_context()
+        context['max_reservations'] = get_max_reservations_per_email()
+        html_message = template.render(context)
+        txt_message = html2text.html2text(html_message)
+
+        send_mail(
+            _('Multiple reservations detected'),
+            txt_message,
+            get_default_from_email(),
+            [self.email],
+            html_message=html_message,
+        )
+
+        translation.deactivate()
+
+    def send_multiple_reservations_team_email(self, reservations):
+        '''
+        Notify the visits team that the email has too many reservations in the same showing
+        '''
+        template = loader.get_template('visits/emails/reservation-multiple-team.html')
+
+        context = self.get_context()
+        context['reservations'] = reservations
+        html_message = template.render(context)
+        txt_message = html2text.html2text(html_message)
+
+        recipients = getattr(
+            settings, 'VISITS_MULTIPLE_RESERVATIONS_NOTIFY_EMAILS', [get_default_from_email()]
+        )
+
+        try:
+            send_mail(
+                f"Multiple Reservations Detected - {self.showing.activity.name}",
+                txt_message,
+                get_default_from_email(),
+                recipients,
+                html_message=html_message,
+            )
+        except BadHeaderError:
+            # SMTP errors are not caught, so the task can retry
+            logger.error("Invalid header found when sending multiple reservations email.")
+
     def send_updated_email(self):
         template = loader.get_template('visits/emails/reservation-updated.html')
 
