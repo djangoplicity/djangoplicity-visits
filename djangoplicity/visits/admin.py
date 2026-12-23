@@ -511,7 +511,25 @@ class ReservationCancellationAdmin(admin.ModelAdmin):
         return False
 
 
+class BlockListAdmin(admin.ModelAdmin):
+    list_display = ('email', 'showing_link', 'reservations_count', 'created_at', 'updated_at')
+    list_filter = ('created_at',)
+    search_fields = ('email',)
+    raw_id_fields = ('showing',)
+    readonly_fields = ('created_at', 'updated_at')
+    list_select_related = ('showing__activity',)
+
+    def showing_link(self, obj):
+        if not obj.showing_id:
+            return '-'
+        url = reverse('admin:visits_showing_change', args=[obj.showing_id], current_app=self.admin_site.name)
+        return format_html('<a href="{}">{}</a>', url, obj.showing)
+
+    showing_link.short_description = _('Showing')
+
+
 def register_with_admin(admin_site):
+    admin_site.register(BlockList, BlockListAdmin)
     admin_site.register(GroupReservation, GroupReservationAdmin)
     admin_site.register(Activity, ActivityAdmin)
     admin_site.register(ActivityProxy, ActivityProxyAdmin)

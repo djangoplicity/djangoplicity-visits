@@ -729,6 +729,35 @@ class ReservationCancellation(models.Model):
         verbose_name_plural = _('Reservation Cancellations')
 
 
+class BlockList(models.Model):
+    '''
+    Emails not allowed to make new reservations, e.g. emails detected with
+    too many reservations in the same showing
+    '''
+    email = models.EmailField(unique=True, verbose_name=_('Email'))
+    showing = models.ForeignKey('Showing', on_delete=models.SET_NULL, null=True, blank=True)
+    reservations_count = models.IntegerField(default=0, verbose_name=_('Reservations count'))
+    notes = models.TextField(blank=True, verbose_name=_('Notes'))
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name=_('Created at'))
+    updated_at = models.DateTimeField(auto_now=True, verbose_name=_('Updated at'))
+
+    def __str__(self):
+        return self.email
+
+    def save(self, **kwargs):
+        self.email = self.email.lower()
+        super(BlockList, self).save(**kwargs)
+
+    @classmethod
+    def is_blocked(cls, email):
+        return cls.objects.filter(email__iexact=email).exists()
+
+    class Meta:
+        ordering = ('-created_at',)
+        verbose_name = _('Block List')
+        verbose_name_plural = _('Block List')
+
+
 class Showing(models.Model):
     activity = TranslationForeignKey('Activity', related_name='showings', on_delete=models.RESTRICT)
     start_time = models.DateTimeField()
