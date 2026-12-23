@@ -87,6 +87,18 @@ def get_default_from_email():
         return None
 
 
+def get_max_reservations_per_email():
+    return getattr(settings, 'VISITS_MAX_RESERVATIONS_PER_EMAIL', 10)
+
+
+def get_multiple_reservations_email_delay():
+    '''
+    Seconds to wait before and between the multiple reservations emails,
+    to avoid SMTP rate limits
+    '''
+    return getattr(settings, 'VISITS_MULTIPLE_RESERVATIONS_EMAIL_DELAY', 5)
+
+
 TIMEZONES_TZS = [(tz, tz) for tz in pytz.all_timezones]
 
 
