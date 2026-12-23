@@ -42,7 +42,7 @@ from django.forms import modelformset_factory
 from django.shortcuts import get_object_or_404, redirect
 from django.template.response import TemplateResponse
 from django.urls import reverse
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, OuterRef, Q, Subquery, Sum
 from django.utils import timezone
 from django.utils.html import format_html
 from import_export.widgets import ForeignKeyWidget
@@ -50,7 +50,7 @@ from djangoplicity.contrib import admin as dpadmin
 from django.conf import settings
 from djangoplicity.visits.models import Activity, ActivityProxy, CancelledBy, \
     Language, Reservation, ReservationCancellation, Showing, RestrictionRecommendation, RestrictionRecommendationProxy, \
-    GroupReservation
+    GroupReservation, BlockList, get_max_reservations_per_email
 from django.utils.translation import gettext_lazy as _
 from import_export import resources, fields
 from import_export.admin import ImportExportModelAdmin
@@ -181,11 +181,46 @@ class ReservationResource(resources.ModelResource):
         'accept_safety_form', 'accept_disclaimer_form', 'accept_conduct_form', 'attendance_confirmed', 'check_in')
 
 
+class DuplicatedEmailFilter(admin.SimpleListFilter):
+    '''
+    Reservations whose email has several reservations in the same showing
+    '''
+    title = _('Duplicated email')
+    parameter_name = 'duplicated_email'
+
+    def lookups(self, request, model_admin):
+        return (
+            ('yes', _('Yes (2 or more)')),
+            ('limit', _('Reached limit ({max})').format(max=get_max_reservations_per_email())),
+        )
+
+    def queryset(self, request, queryset):
+        if not self.value():
+            return queryset
+
+        minimum = 2
+        if self.value() == 'limit':
+            minimum = get_max_reservations_per_email()
+
+        same_email_count = (
+            Reservation.objects
+            .filter(showing=OuterRef('showing'), email__iexact=OuterRef('email'))
+            .order_by()
+            .values('showing')
+            .annotate(total=Count('pk'))
+            .values('total')
+        )
+        return queryset.annotate(same_email_count=Subquery(same_email_count)).filter(
+            same_email_count__gte=minimum
+        )
+
+
 class ReservationAdmin(ImportExportModelAdmin):
     list_display = ('email', 'name', 'activity_name', 'showing_date', 'showing_time', 'is_waiting_list',
                     'attendance_confirmed', 'check_in', 'phone', 'n_spaces', 'code', 'rut', 'vehicle_plate',
                     'hawaii_state_id_or_drivers_license_number', 'zip_code', 'language', 'created', 'age_range',)
-    list_filter = ('showing__activity', 'showing__start_time', 'created', 'is_waiting_list', 'attendance_confirmed', 'check_in')
+    list_filter = ('showing__activity', 'showing__start_time', 'created', 'is_waiting_list', 'attendance_confirmed', 'check_in',
+                   DuplicatedEmailFilter)
     ordering = ['showing__start_time']
     raw_id_fields = ('showing',)
     date_hierarchy = 'showing__start_time'
